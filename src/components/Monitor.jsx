@@ -1,10 +1,23 @@
 import { useEffect, useState } from "react";
-import { SETORES } from "../data/setores.js";
 import { CLASSE, calcular } from "../lib/risco.js";
 import { buscarBairros } from "../lib/api.js";
 
 const chave = (nome) => nome.normalize("NFC").trim().toLocaleLowerCase("pt-BR");
-const cenarios = new Map(SETORES.map((setor) => [chave(setor.nome), setor]));
+
+// Parâmetros de simulação gerados para qualquer bairro a partir do score histórico (0 a 1).
+// Score maior => solo de partida mais saturado e mais sensível à chuva adicional.
+function cenarioDoBairro({ score }) {
+  const s = Math.min(1, Math.max(0, Number(score) || 0));
+  const base = 20 + 50 * s;
+  return {
+    vulnerabilidade: 0.5 + s,
+    saturacao: {
+      h24: Math.round(base),
+      h48: Math.min(100, Math.round(base + 10)),
+      h72: Math.min(100, Math.round(base + 18)),
+    },
+  };
+}
 const formato = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 });
 const janelas = [24, 48, 72];
 
@@ -75,8 +88,7 @@ export default function Monitor() {
   const bairros = resultado.neighborhoods;
   const visiveis = bairros.filter((bairro) => chave(bairro.name).includes(chave(busca)));
   const selecionado = visiveis.find((bairro) => bairro.name === nome) ?? visiveis[0];
-  const cenario = selecionado && cenarios.get(chave(selecionado.name));
-  const simulado = cenario && calcular(cenario, `h${janela}`, chuva);
+  const simulado = selecionado && calcular(cenarioDoBairro(selecionado), `h${janela}`, chuva);
 
   return (
     <>
