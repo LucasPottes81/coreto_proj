@@ -125,8 +125,13 @@ A tabela registra as contribuições identificáveis no histórico do repositór
 
 | Nome completo ou identificação no Git | Matrícula | Principais contribuições |
 | --- | --- | --- |
-| Lucas Pottes (nome registrado no Git) | Pendente de confirmação | Backend, treinamento, OpenWeather e integração com o frontend. |
-| `kayotc` (nome completo pendente) | Pendente de confirmação | Estrutura inicial do repositório e implementação inicial do frontend. |
+| Lucas Pottes (nome registrado no Git) | 01402626 | Backend, treinamento, OpenWeather e integração com o frontend. |
+| Kayo Vinicius | 01590486 | Estrutura inicial do repositório e implementação inicial do frontend. |
+| Matheus Campelo | 01429814 | Pesquisa, coleta de dados e ETL |
+| Guilherme Guedes | 01614628 | Pesquisa, coleta de dados e ETL |
+| Wendell de Santana | 01634820 | Integração com OpenWeather, repartição do modelo |
+
+
 
 ## Sistema publicado
 
