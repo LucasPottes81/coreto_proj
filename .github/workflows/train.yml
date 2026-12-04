@@ -1,0 +1,40 @@
+name: Treinar PreviMorro
+on:
+  workflow_dispatch:
+    inputs:
+      horizon:
+        description: Horizonte em horas
+        type: choice
+        options: ['24', '48', '72']
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest -q
+      - name: Treinar e avaliar
+        env:
+          TRAIN_HORIZON: ${{ inputs.horizon }}
+        run: |
+          if [[ ! -f data/snapshot.csv || ! -f data/manifest.json ]]; then
+            echo "::error::O checkout precisa conter data/snapshot.csv e data/manifest.json para o treinamento."
+            exit 1
+          fi
+          python -c 'from pathlib import Path; from previmorro.training import TrainingManifest; assert not TrainingManifest.model_validate_json(Path("data/manifest.json").read_bytes().decode("utf-8-sig")).demonstration'
+          python -m previmorro train data/snapshot.csv --manifest data/manifest.json --horizon "$TRAIN_HORIZON"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PreviMorro-h${{ inputs.horizon }}
+          path: artifacts/
+          if-no-files-found: error
+
