@@ -28,6 +28,21 @@ h1, h2, h3 { font-family: "Bricolage Grotesque", "Public Sans", sans-serif; line
 .topo h1 { font-size: clamp(1.8rem, 4.5vw, 2.8rem); max-width: 18ch; }
 .topo p { max-width: 62ch; color: var(--tinta-suave); margin: 12px 0 24px; }
 
+.modos { margin-bottom: 18px; }
+.bairros { background: var(--cartao); border: 1px solid var(--linha); border-radius: 10px; padding: 18px; }
+.busca-bairro { display: grid; gap: 6px; max-width: 22rem; }
+.busca-bairro input { font: inherit; padding: 8px; border: 1px solid var(--linha); border-radius: 6px; }
+.tabela-bairros { width: 100%; border-collapse: collapse; }
+.tabela-bairros th, .tabela-bairros td { border-bottom: 1px solid var(--linha); padding: 8px 4px; text-align: left; }
+.tabela-bairros th:last-child, .tabela-bairros td { text-align: right; font-variant-numeric: tabular-nums; }
+.score-setor { border-top: 1px solid var(--linha); padding-top: 12px; margin: 16px 0; }
+.score-setor p { margin: 6px 0; }
+.mapa-bairros { background: var(--papel); }
+.bairro-ponto { fill: var(--chuva); stroke: white; stroke-width: 1.5; cursor: pointer; }
+.bairro-ponto.ativo { fill: var(--tinta); stroke-width: 2.5; }
+.item.item-bairro { grid-template-columns: 1fr auto; }
+.item-bairro[aria-pressed="true"] { border-color: var(--tinta); }
+
 .nivel-normal  { --cor: var(--normal);  --sobre: #fff; }
 .nivel-atencao { --cor: var(--atencao); --sobre: #1d1a08; }
 .nivel-alerta  { --cor: var(--alerta);  --sobre: #1f1204; }
@@ -104,7 +119,7 @@ input[type="range"] { width: 100%; accent-color: var(--chuva); height: 28px; }
 .titulo-lista { font-size: 1.3rem; margin-bottom: 12px; }
 .lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .item {
-  width: 100%; display: grid; grid-template-columns: 1.3fr 2fr auto auto; gap: 14px; align-items: center;
+  width: 100%; display: grid; grid-template-columns: 1.3fr 2fr auto auto minmax(7rem, auto); gap: 14px; align-items: center;
   font: inherit; text-align: left; background: var(--cartao); border: 1px solid var(--linha);
   border-radius: 8px; padding: 10px 14px; cursor: pointer; color: var(--tinta);
 }

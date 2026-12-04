@@ -1,78 +1,133 @@
 # PreviMorro
 
-Plataforma experimental de previsão de ocorrência de deslizamento em setores de Recife, PE. A base atual permite uma análise descritiva por bairro. A API inicia com a lista de horizontes vazia e retorna nível e score nulos até receber um modelo real avaliado.
+O PreviMorro é uma plataforma experimental para analisar registros de deslizamentos em Recife, Pernambuco. Reúne um painel interativo por bairro, um simulador de cenários de chuva e uma API para consulta de scores históricos e futura previsão por setor.
 
-- [Relatório da filtragem](docs/auditoria.md)
-- [Contrato de dados, treinamento e inferência](docs/contrato.md)
+## Problema e objetivos
 
-## Frontend React
+Registros de ocorrências, características do terreno e dados meteorológicos têm origens e níveis de detalhe diferentes. A base atual é agregada por bairro, o que permite explorar padrões históricos, mas limita a análise de eventos em janelas futuras.
 
-Execute `npm ci` e `npm run dev` na raiz e abra `http://localhost:5173`. O painel inicia em modo de demonstração.
+- Organizar e auditar os registros referentes ao município do Recife.
+- Exibir padrões históricos por bairro e permitir a exploração de cenários simulados de chuva.
+- Avaliar modelos experimentais com métricas reproduzíveis e rastro da versão dos dados.
+- Preparar a previsão por setor em horizontes de 24, 48 e 72 horas, conforme a disponibilidade de dados adequados.
 
-Para testar o contrato que o painel usa hoje, configure `VITE_API_URL=http://localhost:8000` em `.env.local` e inicie o servidor de exemplo com `python -m uvicorn main:app --app-dir backend-exemplo --port 8000`. Reinicie o Vite após alterar a variável.
+## Funcionalidades implementadas
 
-O painel consome `GET /setores` do servidor de exemplo. A API PreviMorro usa `POST /predict` para previsões por setor e horizonte, e o modelo experimental por bairro tem um alvo agregado. A interface ainda precisa de uma tela e de um contrato próprios para exibir os scores agregados do modelo.
+| Funcionalidade | O que está disponível |
+| --- | --- |
+| Auditoria dos CSVs | Filtragem de Recife pelo código IBGE `2611606`, separação de exclusões, relatório de ausências e SHA-256 da base. |
+| Modelo histórico | Comparação de referência simples, regressão logística e Random Forest com validação por blocos geográficos. A execução com o CSV do projeto usou 94 bairros com cobertura e contagem preenchida. |
+| Painel e simulador | Busca e mapa esquemático com os 94 bairros pontuados pelo modelo, posicionados pelos centroides do CSV. Em seis bairros há parâmetros de cenário para simular chuva adicional nas três janelas. A simulação altera o cenário visual e o score histórico fica fixo. |
+| API | Saúde do serviço, informação sobre modelos, scores por bairro e contrato de previsão temporal. |
+| Meteorologia | Consulta à OpenWeather por coordenadas, com acumulados de precipitação prevista em 24, 48 e 72 horas e identificação de janelas incompletas. |
+| Reprodutibilidade | Treinamento por linha de comando, testes automatizados e workflow manual para bases temporais disponíveis no checkout. |
 
-## Windows e VS Code
+O score por bairro estima presença de registro na base agregada. Os níveis do simulador são ilustrativos. A API retorna nível de risco nulo quando não há modelo temporal ou limites calibrados disponíveis.
 
-Instale o Python 3.12, abra a raiz do projeto no VS Code e execute no PowerShell. Se tiver instalado o Python diretamente em outra pasta, use o caminho do executável no primeiro comando.
+## Funcionalidades pendentes
 
-```powershell
-py -3.12 -m venv .venv
-$previPython = ".\.venv\Scripts\python.exe"
-& $previPython -m pip install -r requirements.txt
-& $previPython -m pip check
-Copy-Item .env.example .env
-& $previPython -m previmorro audit "data/tabela_de Dados_RMR.csv"
-& $previPython -m pytest -q
-& $previPython -m previmorro predict examples/predict.json
-& $previPython -m uvicorn previmorro.api:app --host 127.0.0.1 --port 8000
-```
+- Preparar séries por setor e instante, com identificação geográfica, deslizamentos confirmados e cobertura documentada das janelas sem evento.
+- Treinar e avaliar modelos temporais por horizonte e definir os limites de risco em revisão técnica.
+- Associar automaticamente os setores às coordenadas e conectar a precipitação meteorológica ao fluxo temporal. Para treinamento com previsão de chuva, são necessários boletins historicamente disponíveis no instante de análise.
+- Ampliar a cobertura do simulador conforme houver parâmetros de cenário para mais bairros.
 
-No VS Code, selecione `.venv\Scripts\python.exe` em **Python: Select Interpreter**. Com a API em execução, a documentação interativa fica em `http://127.0.0.1:8000/docs`. Em outro terminal na raiz:
+## Tecnologias e arquitetura
 
-```powershell
-Invoke-RestMethod http://127.0.0.1:8000/health
-Invoke-RestMethod http://127.0.0.1:8000/model/info
-Invoke-RestMethod http://127.0.0.1:8000/predict -Method Post -ContentType application/json -InFile examples/predict.json
-```
+| Camada | Tecnologias | Responsabilidade |
+| --- | --- | --- |
+| Interface | React, Vite, JavaScript e CSS | Mapa, lista de bairros, busca e controles do simulador. |
+| API | Python 3.12, FastAPI, Uvicorn, Pydantic e pydantic-settings | Configuração, validação de entradas e entrega dos scores. |
+| Dados e modelos | pandas, NumPy, GeoPandas, Shapely, scikit-learn e joblib | Leitura, auditoria geográfica, preparação, treinamento, avaliação e persistência. |
+| Meteorologia | HTTPX e OpenWeather | Consulta e normalização de intervalos previstos de precipitação. |
+| Verificação | pytest e GitHub Actions | Testes locais e workflow manual de treinamento temporal. |
 
-## Treinamento
+O treinamento lê o CSV local e grava o modelo e as métricas em `artifacts/`. Na inicialização, a FastAPI carrega o modelo por bairro e confere se o hash do CSV corresponde ao usado no treinamento. O React consulta `/api/neighborhoods`; o proxy do Vite encaminha a requisição ao backend. A consulta meteorológica funciona por linha de comando e o treinamento temporal segue um contrato próprio.
 
-### Experimento por bairro com a base atual
+| Endpoint | Uso |
+| --- | --- |
+| `GET /health` | Verifica se a API está respondendo. |
+| `GET /neighborhoods` | Entrega versão do modelo, nomes, centroides e scores históricos. |
+| `GET /model/info` | Lista os modelos temporais avaliados disponíveis. |
+| `POST /predict` | Recebe setor, instante, horizonte e entradas temporais. |
 
-No Prompt de Comando, execute na raiz do projeto:
+## Pré-requisitos
+
+- Python 3.12, Node.js 22 e npm.
+- CSV local `data/tabela_de Dados_RMR.csv`, ou uma cópia do mesmo esquema no caminho configurado. O CSV e os modelos treinados ficam fora do Git. Consulte o [relatório da auditoria](docs/auditoria.md) para o esquema e a origem da base.
+- Chave OpenWeather apenas para consultar meteorologia.
+
+## Instalação e execução no Windows
+
+Abra o **Prompt de Comando (cmd)** na raiz do repositório. No VS Code, selecione `.venv\Scripts\python.exe` como interpretador Python após criar o ambiente.
 
 ```bat
+py -3.12 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+npm ci
+copy .env.example .env
+```
+
+Se já tiver um `.env`, mantenha seus valores e complete somente os campos necessários. Com o CSV na pasta `data/`, rode:
+
+```bat
+.venv\Scripts\python.exe -m previmorro audit "data/tabela_de Dados_RMR.csv"
 .venv\Scripts\python.exe -m previmorro train-neighborhood "data/tabela_de Dados_RMR.csv"
+.venv\Scripts\python.exe -m uvicorn previmorro.api:app --host 127.0.0.1 --port 8000
 ```
 
-O alvo é a presença de pelo menos um registro agregado em `dc_oc_deslizamentos_barreiras` no bairro. Zero significa zero registros na tabela. O comando usa somente bairros de Recife com contagem preenchida e cobertura informada pela Defesa Civil. Usa área, características censitárias e solo como entradas, com cinco partições por blocos espaciais de 0,025 grau.
+Em outro terminal, na raiz:
 
-O comando gera `artifacts/neighborhood-model.joblib` e `artifacts/neighborhood-metrics.json`. As métricas vêm da validação cruzada usada para escolher o modelo. O procedimento não inclui teste independente. O modelo final é ajustado com todos os bairros elegíveis. Seus artefatos ficam separados do endpoint temporal `/predict`.
-
-### Previsão por setor e horizonte
-
-Use o CSV local em `data/snapshot.csv` e o manifesto em `data/manifest.json`, conforme o contrato. O caminho do CSV e o do manifesto são relativos à raiz do projeto. A auditoria também resolve seu CSV de entrada a partir da raiz. O arquivo atual e sua versão filtrada são recusados pelo treinador por falta de dados longitudinais e desfechos verificáveis.
-
-```powershell
-& $previPython -m previmorro train data/snapshot.csv --manifest data/manifest.json --horizon 24
+```bat
+npm run dev
 ```
 
-Repita com `--horizon 48` ou `--horizon 72` quando houver exemplos adequados para cada horizonte. Os resultados ficam em `artifacts/model-24.joblib` e `artifacts/metrics-24.json` por padrão. Reinicie a API para carregar novos artefatos. Carregue apenas arquivos joblib de origem confiável, pois o formato executa código durante a desserialização.
+Abra o [painel local](http://localhost:5173/) ou a [documentação da API](http://127.0.0.1:8000/docs). Se treinar novamente o modelo, reinicie a API para carregar o novo artefato.
 
-## GitHub Actions
+### Variáveis de ambiente
 
-Execute **Actions → Treinar PreviMorro → Run workflow** e selecione o horizonte. O workflow executa os testes, lê `data/snapshot.csv` e `data/manifest.json` do checkout, verifica o manifesto e disponibiliza modelos e métricas como artefatos. A pasta `data/` é ignorada por padrão para proteger dados locais. A execução remota exige que o par de arquivos de treinamento esteja disponível no checkout da referência selecionada. Controle o acesso aos artefatos pelas permissões do repositório.
+Preencha as variáveis do backend em `.env`. O Vite lê `PREVIMORRO_BACKEND_URL` do ambiente do terminal antes de iniciar.
 
-## Integração meteorológica com a OpenWeather
+| Variável | Valor padrão e finalidade |
+| --- | --- |
+| `ARTIFACT_DIR` | `artifacts`. Diretório de leitura e escrita dos modelos. |
+| `NEIGHBORHOOD_CSV` | `data/tabela_de Dados_RMR.csv`. CSV de inferência por bairro, relativo à raiz do projeto. |
+| `WEATHER_PROVIDER` | `openweather`. Provedor para o comando de meteorologia. |
+| `WEATHER_API_BASE_URL` | `https://api.openweathermap.org`. URL base do provedor. |
+| `WEATHER_API_KEY` | Vazia. Preencha com a chave ativa apenas no ambiente local. |
+| `WEATHER_TIMEOUT_SECONDS` | `10`. Timeout de requisições meteorológicas. |
+| `PREVIMORRO_BACKEND_URL` | `http://127.0.0.1:8000`. Destino do proxy do Vite. |
 
-No arquivo local `.env`, configure `WEATHER_PROVIDER=openweather` e `WEATHER_API_KEY` com uma chave ativa. A URL padrão é `https://api.openweathermap.org`. Teste pelo Prompt de Comando, na raiz do projeto, com coordenadas de exemplo em Recife:
+Por exemplo, se a API estiver na porta 8001, execute `set PREVIMORRO_BACKEND_URL=http://127.0.0.1:8001` no `cmd` antes de `npm run dev`. Em produção, encaminhe `/api/*` para a FastAPI removendo o prefixo `/api`.
+
+### Meteorologia, testes e build
+
+Com a chave configurada, a consulta abaixo retorna o acumulado da primeira janela futura completa disponível. [Documentação da OpenWeather](https://openweathermap.org/api/forecast5)
 
 ```bat
 .venv\Scripts\python.exe -m previmorro weather --lat -8.04 --lon -34.896 --horizon 24
+.venv\Scripts\python.exe -m pytest -q
+npm run build
 ```
 
-O comando aceita 24, 48 e 72 horas. Usa intervalos completos de três horas, começando no primeiro intervalo futuro completo recebido. Se algum intervalo estiver ausente, o acumulado fica nulo. A resposta JSON do provedor informa os horários previstos e o PreviMorro registra o horário de recebimento. A emissão fica nula, pois esse produto não a informa no JSON. [Documentação OpenWeather](https://openweathermap.org/api/forecast5)
+### Treinamento temporal e GitHub Actions
 
-A consulta é separada do `POST /predict`. O endpoint de risco continua dependendo de um modelo avaliado e de entradas com a proveniência exigida pelo contrato. A consulta atual não reconstrói boletins históricos para treinamento.
+Quando houver dados compatíveis com o [contrato de treinamento e inferência](docs/contrato.md), forneça `data/snapshot.csv` e `data/manifest.json` e execute:
+
+```bat
+.venv\Scripts\python.exe -m previmorro train data/snapshot.csv --manifest data/manifest.json --horizon 24
+```
+
+Repita com `--horizon 48` ou `--horizon 72` para bases que suportem esses horizontes. O workflow manual **Treinar PreviMorro** exige que os dois arquivos estejam disponíveis no checkout da referência selecionada. Ele publica o modelo e as métricas como artefatos da execução. Use apenas arquivos joblib de origem confiável.
+
+## Equipe
+
+A tabela registra as contribuições identificáveis no histórico do repositório. Os dados acadêmicos pendentes precisam da confirmação da equipe.
+
+| Nome completo ou identificação no Git | Matrícula | Principais contribuições |
+| --- | --- | --- |
+| Lucas Pottes (nome registrado no Git) | Pendente de confirmação | Backend, treinamento, OpenWeather e integração com o frontend. |
+| `kayotc` (nome completo pendente) | Pendente de confirmação | Estrutura inicial do repositório e implementação inicial do frontend. |
+
+## Sistema publicado
+
+URL pública de deploy pendente de confirmação. Para conferir o projeto em execução, use o [painel local](http://localhost:5173/) após iniciar a API e o Vite.

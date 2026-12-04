@@ -5,3 +5,9 @@ export async function buscarSetores() {
   if (!resposta.ok) throw new Error(`Erro ${resposta.status}`);
   return resposta.json();
 }
+
+export async function buscarBairros(signal) {
+  const resposta = await fetch("/api/neighborhoods", { signal, cache: "no-store" });
+  if (!resposta.ok) throw new Error(`Erro ${resposta.status}`);
+  return resposta.json();
+}

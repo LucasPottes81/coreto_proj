@@ -2,11 +2,13 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import httpx
+import joblib
 import numpy as np
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from shapely.geometry import box
+from sklearn.dummy import DummyClassifier
 
 from previmorro.api import create_app
 from previmorro.config import Settings
@@ -14,6 +16,7 @@ from previmorro.features import Features, observed_rain, prior_events
 from previmorro.geography import audit, location, official_polygon
 from previmorro.inference import PredictionRequest, Predictor
 from previmorro.io import digest, read_csv, write_json
+from previmorro.neighborhood import CATEGORICAL, NUMERIC, TARGET
 from previmorro.openweather import OpenWeatherAdapter
 from previmorro.risk import RiskLevel, RiskThresholds
 from previmorro.training import POLICY, split, train
@@ -176,6 +179,7 @@ def test_weather_retry_cache_and_coverage():
 def test_api_unavailable_and_validation(tmp_path):
     with TestClient(create_app(Settings(artifact_dir=tmp_path))) as client:
         assert client.get("/health").json()["status"] == "ok"
+        assert client.get("/neighborhoods").json()["status"] == "unavailable"
         assert client.get("/model/info").json()["available_horizons"] == []
         result = client.post("/predict", json=REQUEST).json()
         assert result["risk_level"] is None
@@ -187,6 +191,29 @@ def test_api_unavailable_and_validation(tmp_path):
             **REQUEST, "features": {"rain_forecast_horizon_mm": 10},
         }).status_code == 422
         assert PredictionRequest.model_validate(REQUEST).features.rain_forecast_horizon_mm is None
+
+
+def test_api_neighborhood_scores(tmp_path):
+    csv = tmp_path / "bairros.csv"
+    row = {
+        **dict.fromkeys(NUMERIC, 1), CATEGORICAL[0]: "Argissolo",
+        "municipio": "Recife", "cd_municipio": "2611606", "bairro": "Bairro de teste",
+        "lat_centroide": -8, "lon_centroide": -35, "cobertura_defesa_civil": True, TARGET: 0,
+    }
+    pd.DataFrame([row]).to_csv(csv, index=False)
+    joblib.dump({
+        "model": DummyClassifier(strategy="prior").fit(pd.DataFrame([row, row])[NUMERIC + CATEGORICAL], [0, 1]),
+        "metrics": {"source_sha256": digest(csv.read_bytes()), "version": "teste"},
+    }, tmp_path / "neighborhood-model.joblib")
+    settings = Settings(artifact_dir=tmp_path, neighborhood_csv=csv)
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/neighborhoods").json() == {
+            "status": "available", "version": "teste",
+            "neighborhoods": [{"name": "Bairro de teste", "score": .5, "latitude": -8, "longitude": -35}],
+        }
+    pd.DataFrame([{**row, TARGET: 1}]).to_csv(csv, index=False)
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/neighborhoods").json()["status"] == "snapshot_mismatch"
 
 
 def test_inference_with_reviewed_thresholds(tmp_path):
