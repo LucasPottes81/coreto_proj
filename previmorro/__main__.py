@@ -4,16 +4,13 @@ from pathlib import Path
 
 import httpx
 
-from .config import Settings
+from .config import PROJECT_ROOT, Settings
 from .geography import audit, official_polygon
 from .inference import PredictionRequest, Predictor
 from .neighborhood import train_neighborhood
 from .openweather import OpenWeatherAdapter
 from .training import HORIZONS, train
 from .weather import WeatherError
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-
 
 def project_path(value):
     return PROJECT_ROOT / Path(value)

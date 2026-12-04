@@ -1,19 +1,21 @@
+import { useState } from "react";
+import Bairros from "./components/Bairros.jsx";
 import Monitor from "./components/Monitor.jsx";
 
 export default function App() {
+  const [demo, setDemo] = useState(true);
+
   return (
     <main className="pagina">
       <header className="topo">
-        <h1>Risco de deslizamento nos morros do Recife</h1>
-        <p>
-          O painel cruza a chuva prevista, o tipo de solo, a declividade e as vistorias da Defesa
-          Civil para mostrar quais morros pedem ação antes do pico da chuva.
-        </p>
+        <h1>PreviMorro Recife</h1>
+        <p>Explore os setores com os scores históricos do modelo e simule cenários de chuva.</p>
       </header>
-      <Monitor />
-      <footer className="rodape">
-        Dados de demonstração. Os níveis mudam conforme a janela de tempo e a chuva simulada.
-      </footer>
+      <nav className="segmentado modos" aria-label="Visões do painel">
+        <button type="button" aria-pressed={!demo} onClick={() => setDemo(false)}>Modelo por bairro</button>
+        <button type="button" aria-pressed={demo} onClick={() => setDemo(true)}>Simulador de setores</button>
+      </nav>
+      {demo ? <Monitor /> : <Bairros />}
     </main>
   );
 }

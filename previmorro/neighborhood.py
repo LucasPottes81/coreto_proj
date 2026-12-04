@@ -26,7 +26,7 @@ NUMERIC = [
 CATEGORICAL = ["solo_dominante"]
 
 
-def train_neighborhood(source, output):
+def _load_neighborhoods(source):
     raw, checksum = read_csv(source)
     required = {"municipio", "cd_municipio", "bairro", "lat_centroide", "lon_centroide",
                 "cobertura_defesa_civil", TARGET, *NUMERIC, *CATEGORICAL}
@@ -37,6 +37,18 @@ def train_neighborhood(source, output):
     rows = recife.loc[covered & recife[TARGET].notna()].reset_index(drop=True)
     if rows["bairro"].isna().any() or rows["bairro"].duplicated().any():
         raise ValueError("A base deve ter uma linha por bairro.")
+    return rows, checksum, len(recife) - len(rows)
+
+
+def _features(rows):
+    x = rows[NUMERIC + CATEGORICAL].copy()
+    x[NUMERIC] = x[NUMERIC].apply(pd.to_numeric, errors="raise").astype(float)
+    x[CATEGORICAL] = x[CATEGORICAL].astype(object).where(x[CATEGORICAL].notna(), np.nan)
+    return x
+
+
+def train_neighborhood(source, output):
+    rows, checksum, excluded = _load_neighborhoods(source)
     counts = pd.to_numeric(rows[TARGET], errors="raise").astype(float)
     if not np.isfinite(counts).all() or (counts < 0).any() or (counts % 1 != 0).any():
         raise ValueError("Contagem de registros inválida.")
@@ -52,9 +64,7 @@ def train_neighborhood(source, output):
     folds = list(GroupKFold(5).split(rows, y, groups))
     if any(y.iloc[train].nunique() != 2 for train, _ in folds):
         raise ValueError("Cada partição de treino precisa das duas classes.")
-    x = rows[NUMERIC + CATEGORICAL].copy()
-    x[NUMERIC] = x[NUMERIC].apply(pd.to_numeric, errors="raise").astype(float)
-    x[CATEGORICAL] = x[CATEGORICAL].astype(object).where(x[CATEGORICAL].notna(), np.nan)
+    x = _features(rows)
     candidates = {
         "baseline": DummyClassifier(strategy="prior"),
         "logistic": LogisticRegression(solver="liblinear", max_iter=1000, random_state=42),
@@ -83,7 +93,7 @@ def train_neighborhood(source, output):
         "target": f"{TARGET} > 0",
         "source_sha256": checksum,
         "neighborhoods": len(rows),
-        "excluded_without_target_or_coverage": len(recife) - len(rows),
+        "excluded_without_target_or_coverage": excluded,
         "positive": int(y.sum()),
         "zero_recorded": int(y.eq(0).sum()),
         "features": NUMERIC + CATEGORICAL,
@@ -97,3 +107,29 @@ def train_neighborhood(source, output):
     joblib.dump({"model": models[selected].fit(x, y), "metrics": metrics}, output / "neighborhood-model.joblib")
     write_json(output / "neighborhood-metrics.json", metrics)
     return metrics
+
+
+def neighborhood_scores(source, directory):
+    artifact_path = Path(directory) / "neighborhood-model.joblib"
+    if not artifact_path.is_file() or not Path(source).is_file():
+        return {"status": "unavailable", "version": None, "neighborhoods": []}
+    artifact = joblib.load(artifact_path)
+    rows, checksum, _ = _load_neighborhoods(source)
+    metrics = artifact["metrics"]
+    if metrics["source_sha256"] != checksum:
+        return {"status": "snapshot_mismatch", "version": None, "neighborhoods": []}
+    scores = artifact["model"].predict_proba(_features(rows))[:, 1]
+    neighborhoods = [
+        {
+            "name": name, "score": float(score),
+            "latitude": float(latitude), "longitude": float(longitude),
+        }
+        for (name, latitude, longitude), score in zip(
+            rows[["bairro", "lat_centroide", "lon_centroide"]].itertuples(index=False, name=None),
+            scores, strict=True,
+        )
+    ]
+    return {
+        "status": "available", "version": metrics["version"],
+        "neighborhoods": sorted(neighborhoods, key=lambda row: (-row["score"], row["name"])),
+    }
