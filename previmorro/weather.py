@@ -20,7 +20,7 @@ class Interval(BaseModel):
 
 
 class Forecast(BaseModel):
-    issued_at: AwareDatetime
+    issued_at: AwareDatetime | None = None
     available_at: AwareDatetime
     intervals: tuple[Interval, ...]
     demonstration: bool = False
@@ -28,15 +28,15 @@ class Forecast(BaseModel):
     @field_validator("issued_at", "available_at")
     @classmethod
     def utc(cls, value):
-        return value.astimezone(timezone.utc)
+        return value.astimezone(timezone.utc) if value is not None else None
 
     @model_validator(mode="after")
     def validate_intervals(self):
-        if self.issued_at > self.available_at:
+        if self.issued_at is not None and self.issued_at > self.available_at:
             raise ValueError("Disponibilidade anterior à emissão.")
         previous_end = self.issued_at
         for interval in self.intervals:
-            if interval.start < previous_end or interval.end <= interval.start:
+            if interval.end <= interval.start or (previous_end is not None and interval.start < previous_end):
                 raise ValueError("Intervalos inválidos, sobrepostos ou fora de ordem.")
             previous_end = interval.end
         return self
@@ -103,7 +103,7 @@ class HTTPWeatherAdapter:
                 raise WeatherError("Falha no transporte meteorológico.") from None
             try:
                 return Forecast.model_validate(self.parse(response))
-            except (ValueError, TypeError, KeyError):
+            except (ValueError, TypeError, KeyError, AttributeError, OverflowError, OSError):
                 raise WeatherError("Resposta meteorológica inválida.") from None
         raise WeatherError("Tentativas de consulta meteorológica esgotadas.")
 
@@ -153,5 +153,6 @@ class WeatherCache:
         self.entries.move_to_end(key)
         if len(self.entries) > self.capacity:
             self.entries.popitem(last=False)
-        return WeatherResult(forecast, stale=as_of - forecast.issued_at > self.max_age)
+        reference = forecast.issued_at or forecast.available_at
+        return WeatherResult(forecast, stale=as_of - reference > self.max_age)
 

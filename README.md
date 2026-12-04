@@ -31,6 +31,20 @@ Invoke-RestMethod http://127.0.0.1:8000/predict -Method Post -ContentType applic
 
 ## Treinamento
 
+### Experimento por bairro com a base atual
+
+No Prompt de Comando, execute na raiz do projeto:
+
+```bat
+.venv\Scripts\python.exe -m previmorro train-neighborhood "data/tabela_de Dados_RMR.csv"
+```
+
+O alvo é a presença de pelo menos um registro agregado em `dc_oc_deslizamentos_barreiras` no bairro. Zero significa zero registros na tabela. O comando usa somente bairros de Recife com contagem preenchida e cobertura informada pela Defesa Civil. Usa área, características censitárias e solo como entradas, com cinco partições por blocos espaciais de 0,025 grau.
+
+O comando gera `artifacts/neighborhood-model.joblib` e `artifacts/neighborhood-metrics.json`. As métricas vêm da validação cruzada usada para escolher o modelo. O procedimento não inclui teste independente. O modelo final é ajustado com todos os bairros elegíveis. Seus artefatos ficam separados do endpoint temporal `/predict`.
+
+### Previsão por setor e horizonte
+
 Use o CSV local em `data/snapshot.csv` e o manifesto em `data/manifest.json`, conforme o contrato. O caminho do CSV e o do manifesto são relativos à raiz do projeto. A auditoria também resolve seu CSV de entrada a partir da raiz. O arquivo atual e sua versão filtrada são recusados pelo treinador por falta de dados longitudinais e desfechos verificáveis.
 
 ```powershell
@@ -43,9 +57,14 @@ Repita com `--horizon 48` ou `--horizon 72` quando houver exemplos adequados par
 
 Execute **Actions → Treinar PreviMorro → Run workflow** e selecione o horizonte. O workflow executa os testes, lê `data/snapshot.csv` e `data/manifest.json` do checkout, verifica o manifesto e disponibiliza modelos e métricas como artefatos. A pasta `data/` é ignorada por padrão para proteger dados locais. A execução remota exige que o par de arquivos de treinamento esteja disponível no checkout da referência selecionada. Controle o acesso aos artefatos pelas permissões do repositório.
 
-## Integração meteorológica
+## Integração meteorológica com a OpenWeather
 
-`weather.py` fornece um contrato de intervalos de precipitação, conversão de unidades, adaptador HTTP com timeout e tentativas limitadas, cache em memória e adaptador simulado. Ao receber a documentação do provedor, implemente as funções que montam a requisição e interpretam a resposta e injete-as em `HTTPWeatherAdapter` com as configurações `WEATHER_PROVIDER`, `WEATHER_API_BASE_URL`, `WEATHER_API_KEY` e `WEATHER_TIMEOUT_SECONDS`.
+No arquivo local `.env`, configure `WEATHER_PROVIDER=openweather` e `WEATHER_API_KEY` com uma chave ativa. A URL padrão é `https://api.openweathermap.org`. Teste pelo Prompt de Comando, na raiz do projeto, com coordenadas de exemplo em Recife:
 
-O consumidor consulta pelas coordenadas do cadastro de setores de Recife, verifica emissão, disponibilidade, validade, cobertura integral do horizonte e condição de dado desatualizado. O endpoint recebe as variáveis já preparadas. A ligação automática entre cadastro, provedor e API depende do contrato meteorológico e do cadastro setorial. A simulação está marcada como demonstração.
+```bat
+.venv\Scripts\python.exe -m previmorro weather --lat -8.04 --lon -34.896 --horizon 24
+```
 
+O comando aceita 24, 48 e 72 horas. Usa intervalos completos de três horas, começando no primeiro intervalo futuro completo recebido. Se algum intervalo estiver ausente, o acumulado fica nulo. A resposta JSON do provedor informa os horários previstos e o PreviMorro registra o horário de recebimento. A emissão fica nula, pois esse produto não a informa no JSON. [Documentação OpenWeather](https://openweathermap.org/api/forecast5)
+
+A consulta é separada do `POST /predict`. O endpoint de risco continua dependendo de um modelo avaliado e de entradas com a proveniência exigida pelo contrato. A consulta atual não reconstrói boletins históricos para treinamento.

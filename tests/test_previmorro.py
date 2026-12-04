@@ -14,6 +14,7 @@ from previmorro.features import Features, observed_rain, prior_events
 from previmorro.geography import audit, location, official_polygon
 from previmorro.inference import PredictionRequest, Predictor
 from previmorro.io import digest, read_csv, write_json
+from previmorro.openweather import OpenWeatherAdapter
 from previmorro.risk import RiskLevel, RiskThresholds
 from previmorro.training import POLICY, split, train
 from previmorro.weather import HTTPWeatherAdapter, MockWeatherAdapter, WeatherCache, WeatherError
@@ -120,6 +121,33 @@ def test_refuses_aggregate_snapshot(tmp_path):
 def test_risk_boundaries():
     thresholds = RiskThresholds(version="teste", model_version="demo", attention=.2, alert=.5, critical=.8)
     assert [thresholds.classify(x) for x in [0, .2, .5, .8]] == list(RiskLevel)
+
+
+@pytest.mark.parametrize("hours,missing", [(24, False), (48, False), (72, False), (24, True)])
+def test_openweather_horizon(hours, missing):
+    settings = Settings(weather_api_key="synthetic-key")
+
+    def handler(request):
+        assert request.url.path == "/data/2.5/forecast"
+        assert request.url.params["appid"] == "synthetic-key"
+        assert request.url.params["lat"] == "-8.04"
+        rows = [{
+            "dt": int((T + timedelta(hours=3 * i)).timestamp()),
+            "weather": [{"id": 500}],
+            "rain": {"3h": 2},
+        } for i in range(1, 26)]
+        rows[2] = {**rows[2], "weather": [{"id": 800}]}
+        del rows[2]["rain"]
+        if missing:
+            del rows[4]["rain"]
+        return httpx.Response(200, json={"cod": "200", "list": rows})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        adapter = OpenWeatherAdapter(client, settings, clock=lambda: T + timedelta(minutes=1))
+        result = adapter.current_summary(-8.04, -34.896, hours)
+    assert result["issued_at"] is None
+    assert result["forecast_start"] == (T + timedelta(hours=3)).isoformat()
+    assert result["rain_forecast_horizon_mm"] == (None if missing else 2 * (hours // 3 - 1))
 
 
 def test_weather_retry_cache_and_coverage():
